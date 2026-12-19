@@ -3,18 +3,25 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
+  Activity,
+  AlertCircle,
   Bot,
+  Brain,
   CalendarPlus,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Database,
   FilePlus2,
   Lightbulb,
   MessageSquarePlus,
+  RefreshCw,
   Search,
   Send,
+  ShieldCheck,
   Sparkles,
   Trash2,
+  XCircle,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/Button";
@@ -29,6 +36,9 @@ import type {
   ChatMessage,
   ChatSession,
   ContentIdea,
+  HindsightOverviewResponse,
+  HindsightRetentionStatus,
+  HindsightSearchResponse,
   MemorySearchResponse,
   ReasoningTrace,
 } from "@/types/memora";
@@ -47,6 +57,38 @@ const STARTER_PROMPTS = [
   "Draft a high-converting post aligned with our Brand Voice on a missing pillar.",
 ];
 
+function RetentionBadge({ retention }: { retention?: HindsightRetentionStatus | null }) {
+  if (!retention) return null;
+
+  if (retention.retained) {
+    return (
+      <Badge className="border-emerald-500/30 bg-emerald-500/15 text-[10px] text-emerald-300">
+        <CheckCircle2 className="h-3 w-3" />
+        Hindsight Retained ({retention.items_count || 1})
+      </Badge>
+    );
+  }
+
+  if (retention.status === "failed" || retention.status === "unconfigured") {
+    return (
+      <Badge className="border-rose-500/30 bg-rose-500/15 text-[10px] text-rose-300">
+        <XCircle className="h-3 w-3" />
+        Retention {retention.status === "unconfigured" ? "Unconfigured" : "Failed"}
+      </Badge>
+    );
+  }
+
+  if (retention.status.startsWith("skipped_")) {
+    return (
+      <Badge className="border-slate-700 bg-slate-800/70 text-[10px] text-slate-300">
+        Retention {retention.status.replace("skipped_", "skipped: ")}
+      </Badge>
+    );
+  }
+
+  return null;
+}
+
 function ReasoningTraceCard({
   trace,
   onSaveIdea,
@@ -57,6 +99,11 @@ function ReasoningTraceCard({
   onScheduleIdea: (idea: ContentIdea) => void;
 }) {
   const [open, setOpen] = useState(false);
+
+  const hindsightMemories = trace.hindsight_memories || [];
+  const hindsightCount = trace.hindsight_memory_count ?? hindsightMemories.length;
+  const pgvectorCount = trace.retrieved_memories?.length || 0;
+  const pgvectorMode = trace.memory_retrieval_mode || "structured_fallback";
 
   return (
     <div className="mt-3 space-y-3">
@@ -108,20 +155,34 @@ function ReasoningTraceCard({
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-medium text-slate-300 hover:text-white"
+          className="flex w-full flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-medium text-slate-300 hover:text-white"
         >
-          <span className="flex items-center gap-2">
-            <Database className="h-3.5 w-3.5 text-purple-400" />
-            Explainable Reasoning & Retrieved Memory ({trace.retrieved_memories?.length || 0} memories)
+          <span className="flex flex-wrap items-center gap-2">
+            <Brain className="h-3.5 w-3.5 text-purple-400" />
+            <span>
+              Explainable Reasoning & Memory ({hindsightCount} Hindsight • {pgvectorCount}{" "}
+              {pgvectorMode === "semantic_pgvector" ? "pgvector" : "SQL fallback"})
+            </span>
+            {trace.hindsight_reflection_used && (
+              <Badge className="border-purple-500/30 bg-purple-500/15 text-[10px] text-purple-200">
+                Reflected
+              </Badge>
+            )}
+            <RetentionBadge retention={trace.hindsight_retention} />
           </span>
           {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
         </button>
 
         {open && (
-          <div className="space-y-3 border-t border-slate-800/80 px-3.5 py-3 text-xs">
+          <div className="space-y-4 border-t border-slate-800/80 px-3.5 py-3 text-xs">
             <div className="flex flex-wrap gap-2">
               <Badge>Intent: {trace.intent}</Badge>
               <Badge>Query: {trace.search_query}</Badge>
+              {trace.hindsight_bank_id && (
+                <Badge className="border-indigo-500/30 bg-indigo-500/10 font-mono text-[10px] text-indigo-200">
+                  Bank: {trace.hindsight_bank_id}
+                </Badge>
+              )}
               {trace.brand_voice_applied?.brand_name && (
                 <Badge className="border-purple-500/30 bg-purple-500/10 text-purple-200">
                   Voice: {trace.brand_voice_applied.brand_name}
@@ -143,16 +204,131 @@ function ReasoningTraceCard({
               </div>
             )}
 
-            {trace.retrieved_memories && trace.retrieved_memories.length > 0 && (
-              <div>
-                <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  pgvector Semantic Memories Retrieved
+            {/* Hindsight Long-Term Memory Section */}
+            <div className="space-y-2 rounded-xl border border-indigo-500/25 bg-indigo-950/20 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Brain className="h-3.5 w-3.5 text-indigo-300" />
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-200">
+                    Hindsight Long-Term Memories Recalled ({hindsightCount})
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge className="border-indigo-500/30 bg-indigo-500/15 text-[10px] text-indigo-200">
+                    Source: Hindsight
+                  </Badge>
+                  <Badge
+                    className={
+                      trace.hindsight_status === "connected"
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-[10px] text-emerald-300"
+                        : "border-amber-500/30 bg-amber-500/10 text-[10px] text-amber-300"
+                    }
+                  >
+                    {trace.hindsight_status || "unknown"}
+                  </Badge>
+                </div>
+              </div>
+
+              {trace.hindsight_error && (
+                <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-200">
+                  {trace.hindsight_error}
                 </p>
+              )}
+
+              {hindsightMemories.length === 0 ? (
+                <p className="text-[11px] text-slate-400">
+                  No prior Hindsight memories matched this request yet. Substantive preferences and decisions from this turn will be retained for future sessions.
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {hindsightMemories.map((m) => (
+                    <div
+                      key={m.id}
+                      className="rounded-lg border border-indigo-500/20 bg-navy-900/80 px-3 py-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge className="border-indigo-500/30 bg-indigo-500/15 text-[10px] text-indigo-200">
+                            {m.type}
+                          </Badge>
+                          {m.tags?.slice(0, 3).map((tag) => (
+                            <Badge key={tag} className="text-[10px]">
+                              {tag}
+                            </Badge>
+                          ))}
+                        </div>
+                        {m.scores?.semantic != null && (
+                          <Badge className="font-mono text-[10px] text-indigo-300">
+                            sem {(m.scores.semantic * 100).toFixed(0)}%
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="mt-1.5 leading-relaxed text-slate-200">{m.text}</p>
+                      {m.context && (
+                        <p className="mt-1 text-[10px] text-slate-400">Context: {m.context}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {trace.hindsight_reflection && (
+                <div className="mt-2 rounded-lg border border-purple-500/30 bg-purple-950/25 p-2.5">
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-purple-300">
+                      Hindsight Reflection Synthesis
+                    </span>
+                    {trace.hindsight_reflection_based_on &&
+                      trace.hindsight_reflection_based_on.length > 0 && (
+                        <span className="text-[10px] text-purple-300/80">
+                          Grounded in {trace.hindsight_reflection_based_on.length} facts
+                        </span>
+                      )}
+                  </div>
+                  <p className="whitespace-pre-wrap text-[11px] leading-relaxed text-slate-200">
+                    {trace.hindsight_reflection}
+                  </p>
+                </div>
+              )}
+
+              {trace.hindsight_retention && (
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-navy-950/70 px-2.5 py-2 text-[11px]">
+                  <span className="text-slate-400">
+                    Retention status:{" "}
+                    <span className="font-medium text-slate-200">
+                      {trace.hindsight_retention.status}
+                    </span>
+                    {trace.hindsight_retention.reason
+                      ? ` — ${trace.hindsight_retention.reason}`
+                      : ""}
+                    {trace.hindsight_retention.error
+                      ? ` — ${trace.hindsight_retention.error}`
+                      : ""}
+                  </span>
+                  <RetentionBadge retention={trace.hindsight_retention} />
+                </div>
+              )}
+            </div>
+
+            {/* PostgreSQL / pgvector Section (clearly separated) */}
+            {trace.retrieved_memories && trace.retrieved_memories.length > 0 && (
+              <div className="space-y-2 rounded-xl border border-slate-800 bg-navy-900/50 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Database className="h-3.5 w-3.5 text-blue-300" />
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                      PostgreSQL Content Memories ({pgvectorCount})
+                    </span>
+                  </div>
+                  <Badge className="border-blue-500/30 bg-blue-500/10 text-[10px] text-blue-200">
+                    Source: {pgvectorMode === "semantic_pgvector" ? "pgvector" : "PostgreSQL (structured_fallback)"}
+                  </Badge>
+                </div>
                 <div className="space-y-1.5">
                   {trace.retrieved_memories.map((m) => (
                     <div
                       key={m.content_id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-navy-900/70 px-3 py-2"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-navy-950/70 px-3 py-2"
                     >
                       <div className="min-w-0">
                         <p className="truncate font-medium text-slate-200">{m.title}</p>
@@ -160,7 +336,7 @@ function ReasoningTraceCard({
                           {m.platform} • {formatPercent(m.engagement_rate)} engagement
                         </p>
                       </div>
-                      <Badge className="font-mono text-[10px] text-purple-300">
+                      <Badge className="font-mono text-[10px] text-blue-300">
                         sim {(m.similarity * 100).toFixed(0)}%
                       </Badge>
                     </div>
@@ -191,8 +367,19 @@ function AssistantInner() {
     instructions?: string[];
   } | null>(null);
 
-  // Memory Inspector Modal
+  // Inspect Memory Modal (Dual Tab: Hindsight + PostgreSQL/pgvector)
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [memoryTab, setMemoryTab] = useState<"hindsight" | "pgvector">("hindsight");
+
+  // Hindsight State
+  const [hsOverview, setHsOverview] = useState<HindsightOverviewResponse | null>(null);
+  const [hsLoadingOverview, setHsLoadingOverview] = useState(false);
+  const [hsQuery, setHsQuery] = useState("");
+  const [hsIncludeReflect, setHsIncludeReflect] = useState(true);
+  const [hsSearching, setHsSearching] = useState(false);
+  const [hsSearchResult, setHsSearchResult] = useState<HindsightSearchResponse | null>(null);
+
+  // PostgreSQL / pgvector State
   const [memQuery, setMemQuery] = useState("");
   const [memLoading, setMemLoading] = useState(false);
   const [memResult, setMemResult] = useState<MemorySearchResponse | null>(null);
@@ -206,6 +393,7 @@ function AssistantInner() {
   const [generatedIdeas, setGeneratedIdeas] = useState<ContentIdea[]>([]);
 
   const endRef = useRef<HTMLDivElement | null>(null);
+  const initialSessionsLoadedRef = useRef(false);
 
   useEffect(() => {
     const promptParam = searchParams.get("prompt");
@@ -214,16 +402,31 @@ function AssistantInner() {
     }
   }, [searchParams]);
 
+  const loadHindsightOverview = useCallback(async () => {
+    try {
+      setHsLoadingOverview(true);
+      const data = await api.assistant.hindsightOverview();
+      setHsOverview(data);
+    } catch {
+      // Keep assistant usable even if overview request fails
+    } finally {
+      setHsLoadingOverview(false);
+    }
+  }, []);
+
   const loadSessions = useCallback(async () => {
     try {
       setLoadingSessions(true);
       const list = await api.assistant.listSessions();
       setSessions(list);
-      if (list.length > 0 && !activeSessionId) {
-        const first = await api.assistant.getSession(list[0].id);
-        setActiveSessionId(first.id);
-        setMessages(first.messages);
-        setMode(first.mode);
+      if (!initialSessionsLoadedRef.current) {
+        initialSessionsLoadedRef.current = true;
+        if (list.length > 0) {
+          const first = await api.assistant.getSession(list[0].id);
+          setActiveSessionId(first.id);
+          setMessages(first.messages);
+          setMode(first.mode);
+        }
       }
     } catch (err) {
       pushToast({
@@ -234,11 +437,18 @@ function AssistantInner() {
     } finally {
       setLoadingSessions(false);
     }
-  }, [activeSessionId, pushToast]);
+  }, [pushToast]);
 
   useEffect(() => {
     void loadSessions();
-  }, [loadSessions]);
+    void loadHindsightOverview();
+  }, [loadSessions, loadHindsightOverview]);
+
+  useEffect(() => {
+    if (memoryOpen) {
+      void loadHindsightOverview();
+    }
+  }, [memoryOpen, loadHindsightOverview]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -320,6 +530,7 @@ function AssistantInner() {
         }
         return [res.session, ...prev];
       });
+      void loadHindsightOverview();
     } catch (err) {
       setMessages((prev) => prev.filter((m) => m.id !== optimisticUserMsg.id));
       setInput(prompt);
@@ -391,6 +602,28 @@ function AssistantInner() {
     }
   };
 
+  const handleSearchHindsight = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (hsQuery.trim().length < 2) return;
+    try {
+      setHsSearching(true);
+      const res = await api.assistant.searchHindsight({
+        query: hsQuery.trim(),
+        limit: 8,
+        include_reflection: hsIncludeReflect,
+      });
+      setHsSearchResult(res);
+    } catch (err) {
+      pushToast({
+        kind: "error",
+        title: "Hindsight search failed",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setHsSearching(false);
+    }
+  };
+
   const handleSearchMemory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (memQuery.trim().length < 2) return;
@@ -401,7 +634,7 @@ function AssistantInner() {
     } catch (err) {
       pushToast({
         kind: "error",
-        title: "Memory search failed",
+        title: "PostgreSQL memory search failed",
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
@@ -439,12 +672,24 @@ function AssistantInner() {
   return (
     <AppShell
       title="AI Content Assistant"
-      subtitle="6-node LangGraph strategy agent backed by pgvector semantic memory & Brand Voice"
+      subtitle="6-node LangGraph strategy agent powered by Hindsight long-term memory, pgvector & Brand Voice"
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={() => setMemoryOpen(true)}>
-            <Database className="h-3.5 w-3.5 text-blue-400" />
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setMemoryTab("hindsight");
+              setMemoryOpen(true);
+            }}
+          >
+            <Brain className="h-3.5 w-3.5 text-indigo-400" />
             Inspect Memory
+            {hsOverview && (
+              <span className="ml-1 rounded-md bg-indigo-500/20 px-1.5 py-0.5 font-mono text-[10px] text-indigo-200">
+                {hsOverview.total_memories}
+              </span>
+            )}
           </Button>
           <Button variant="secondary" size="sm" onClick={() => setIdeaModalOpen(true)}>
             <Lightbulb className="h-3.5 w-3.5 text-purple-400" />
@@ -512,7 +757,7 @@ function AssistantInner() {
 
         {/* Conversational Workspace */}
         <div className="glass-panel flex h-[calc(100vh-12rem)] flex-col rounded-2xl lg:col-span-9">
-          {/* Mode Bar */}
+          {/* Mode + Hindsight Status Bar */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 px-5 py-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {MODES.map((m) => (
@@ -530,10 +775,39 @@ function AssistantInner() {
                 </button>
               ))}
             </div>
-            <span className="flex items-center gap-1.5 text-[11px] text-slate-400">
-              <Sparkles className="h-3 w-3 text-purple-400" />
-              LangGraph 6-Node Pipeline
-            </span>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMemoryTab("hindsight");
+                  setMemoryOpen(true);
+                }}
+                className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-navy-950/70 px-2.5 py-1 text-[11px] transition hover:border-indigo-500/40"
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    hsOverview?.connected
+                      ? "bg-emerald-400"
+                      : hsOverview?.configured === false
+                        ? "bg-amber-400"
+                        : "bg-slate-500"
+                  }`}
+                />
+                <span className="text-slate-300">
+                  Hindsight:{" "}
+                  {hsOverview
+                    ? hsOverview.connected
+                      ? `${hsOverview.total_memories} memories`
+                      : "Offline"
+                    : "Checking..."}
+                </span>
+              </button>
+              <span className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                <Sparkles className="h-3 w-3 text-purple-400" />
+                LangGraph 6-Node Pipeline
+              </span>
+            </div>
           </div>
 
           {/* Messages */}
@@ -554,7 +828,7 @@ function AssistantInner() {
                   Ask MEMORA Anything About Your Content Strategy
                 </h3>
                 <p className="mt-1.5 max-w-lg text-xs leading-relaxed text-slate-400">
-                  Every answer retrieves semantic pgvector memories, analyzes real engagement rates, checks topic gaps, and applies your Brand Voice.
+                  MEMORA recalls your private Hindsight long-term memory bank, synthesizes reflections, analyzes engagement metrics, checks topic gaps, and retains new preferences across sessions.
                 </p>
                 <div className="mt-6 grid w-full max-w-2xl grid-cols-1 gap-2.5 sm:grid-cols-2">
                   {STARTER_PROMPTS.map((p) => (
@@ -598,7 +872,7 @@ function AssistantInner() {
             {sending && (
               <div className="flex items-center gap-3 rounded-2xl border border-purple-500/25 bg-purple-500/10 px-4 py-3 text-xs text-purple-200">
                 <Bot className="h-4 w-4 animate-pulse text-purple-300" />
-                Running LangGraph: Understanding request → Retrieving pgvector memories → Analyzing performance → Checking topic gaps → Grounding Brand Voice...
+                Running LangGraph: Understanding request → Recalling Hindsight memories → Analyzing performance & topic gaps → Reflecting & generating with Groq → Retaining learnings...
               </div>
             )}
             <div ref={endRef} />
@@ -623,7 +897,7 @@ function AssistantInner() {
                     void handleSend();
                   }
                 }}
-                placeholder="Ask for next week's content strategy, topic recommendations, or post repurposing..."
+                placeholder="Share brand preferences, feedback, or ask for content ideas and weekly strategy..."
                 className="flex-1 resize-none rounded-xl border border-slate-700/80 bg-navy-950/80 px-4 py-2.5 text-sm text-slate-100 outline-none transition focus:border-brand-purple"
               />
               <Button type="submit" loading={sending} className="h-11 px-5">
@@ -635,74 +909,412 @@ function AssistantInner() {
         </div>
       </div>
 
-      {/* Semantic Memory Search Modal */}
+      {/* Dual Memory Inspector Modal (Hindsight + PostgreSQL/pgvector) */}
       <Modal
         open={memoryOpen}
         onClose={() => setMemoryOpen(false)}
-        title="Semantic Memory Explorer (pgvector)"
-        subtitle="Query historical content stored in PostgreSQL + pgvector cosine similarity"
+        title="MEMORA Memory Inspector"
+        subtitle="Inspect your isolated Hindsight long-term memory bank separately from PostgreSQL/pgvector content search"
       >
-        <form onSubmit={handleSearchMemory} className="flex gap-2">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
-            <input
-              type="text"
-              value={memQuery}
-              onChange={(e) => setMemQuery(e.target.value)}
-              placeholder="e.g., onboarding workflows, PLG funnel leaks..."
-              className="w-full rounded-xl border border-slate-700/80 bg-navy-950/80 py-2 pl-9 pr-3 text-sm text-slate-100 outline-none focus:border-brand-purple"
-            />
-          </div>
-          <Button type="submit" loading={memLoading}>
-            Search
-          </Button>
-        </form>
-
-        {memResult && (
-          <div className="mt-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Badge className="border-purple-500/30 bg-purple-500/15 text-purple-200">
-                Mode: {memResult.mode}
-              </Badge>
-              {memResult.note && (
-                <p className="text-[11px] text-amber-300">{memResult.note}</p>
-              )}
+        <div className="space-y-4">
+          {/* Source Tabs */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setMemoryTab("hindsight")}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition ${
+                  memoryTab === "hindsight"
+                    ? "border border-indigo-500/40 bg-indigo-500/20 text-indigo-100"
+                    : "border border-slate-800 bg-navy-950/60 text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Brain className="h-3.5 w-3.5 text-indigo-300" />
+                Hindsight Long-Term Memory
+              </button>
+              <button
+                type="button"
+                onClick={() => setMemoryTab("pgvector")}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium transition ${
+                  memoryTab === "pgvector"
+                    ? "border border-blue-500/40 bg-blue-500/20 text-blue-100"
+                    : "border border-slate-800 bg-navy-950/60 text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Database className="h-3.5 w-3.5 text-blue-300" />
+                PostgreSQL / pgvector
+              </button>
             </div>
 
-            {memResult.results.length === 0 ? (
-              <p className="py-6 text-center text-xs text-slate-500">
-                No matching memories found.
-              </p>
-            ) : (
-              <div className="space-y-2.5">
-                {memResult.results.map((r) => (
-                  <div
-                    key={r.content_id}
-                    className="flex items-center justify-between rounded-xl border border-slate-800 bg-navy-950/60 p-3.5"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-white">{r.title}</p>
-                      <div className="mt-1 flex flex-wrap items-center gap-2">
-                        <PlatformBadge platform={r.platform} />
-                        <span className="font-mono text-xs text-emerald-300">
-                          {formatPercent(r.engagement_rate)}
-                        </span>
-                        {r.topics.map((t) => (
-                          <Badge key={t} className="text-[10px]">
-                            {t}
-                          </Badge>
-                        ))}
-                      </div>
-                    </div>
-                    <Badge className="font-mono text-purple-300">
-                      {(r.similarity * 100).toFixed(1)}%
-                    </Badge>
-                  </div>
-                ))}
-              </div>
+            {memoryTab === "hindsight" && (
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={hsLoadingOverview}
+                onClick={() => void loadHindsightOverview()}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Refresh Bank
+              </Button>
             )}
           </div>
-        )}
+
+          {memoryTab === "hindsight" ? (
+            <div className="space-y-4">
+              {/* Connection & Bank Summary */}
+              <div className="rounded-xl border border-indigo-500/25 bg-indigo-950/20 p-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-indigo-300" />
+                    <span className="font-semibold text-white">User-Isolated Hindsight Bank</span>
+                  </div>
+                  {hsOverview?.connected ? (
+                    <Badge className="border-emerald-500/30 bg-emerald-500/15 text-emerald-300">
+                      <CheckCircle2 className="h-3 w-3" /> Connected
+                      {hsOverview.api_version ? ` (v${hsOverview.api_version})` : ""}
+                    </Badge>
+                  ) : hsOverview?.configured === false ? (
+                    <Badge className="border-amber-500/30 bg-amber-500/15 text-amber-300">
+                      <AlertCircle className="h-3 w-3" /> Not Configured
+                    </Badge>
+                  ) : (
+                    <Badge className="border-rose-500/30 bg-rose-500/15 text-rose-300">
+                      <XCircle className="h-3 w-3" /> Disconnected
+                    </Badge>
+                  )}
+                </div>
+
+                {hsOverview ? (
+                  <div className="mt-3 space-y-3">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div className="rounded-lg border border-slate-800 bg-navy-950/70 px-3 py-2">
+                        <span className="block text-[10px] uppercase tracking-wider text-slate-500">
+                          Bank ID (Private to You)
+                        </span>
+                        <span className="mt-0.5 block break-all font-mono text-[11px] text-indigo-200">
+                          {hsOverview.bank_id}
+                        </span>
+                      </div>
+                      <div className="rounded-lg border border-slate-800 bg-navy-950/70 px-3 py-2">
+                        <span className="block text-[10px] uppercase tracking-wider text-slate-500">
+                          Memory Source & Endpoint
+                        </span>
+                        <span className="mt-0.5 block truncate font-mono text-[11px] text-slate-300">
+                          Hindsight • {hsOverview.api_url}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      <div className="rounded-lg border border-slate-800 bg-navy-950/70 px-3 py-2">
+                        <span className="text-[10px] text-slate-400">Total Memories</span>
+                        <p className="font-mono text-base font-semibold text-white">
+                          {hsOverview.total_memories}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-slate-800 bg-navy-950/70 px-3 py-2">
+                        <span className="text-[10px] text-slate-400">Observations</span>
+                        <p className="font-mono text-base font-semibold text-purple-300">
+                          {hsOverview.total_observations}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-slate-800 bg-navy-950/70 px-3 py-2">
+                        <span className="text-[10px] text-slate-400">Documents</span>
+                        <p className="font-mono text-base font-semibold text-slate-200">
+                          {hsOverview.total_documents}
+                        </p>
+                      </div>
+                      <div className="rounded-lg border border-slate-800 bg-navy-950/70 px-3 py-2">
+                        <span className="text-[10px] text-slate-400">Pending / Failed Ops</span>
+                        <p className="font-mono text-base font-semibold text-slate-200">
+                          {hsOverview.pending_operations} / {hsOverview.failed_operations}
+                        </p>
+                      </div>
+                    </div>
+
+                    {hsOverview.error && (
+                      <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-[11px] text-rose-200">
+                        {hsOverview.error}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-2 text-slate-400">Loading Hindsight bank diagnostics...</p>
+                )}
+              </div>
+
+              {/* Recall & Reflect Search in Hindsight */}
+              <form onSubmit={handleSearchHindsight} className="space-y-2">
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+                    <input
+                      type="text"
+                      value={hsQuery}
+                      onChange={(e) => setHsQuery(e.target.value)}
+                      placeholder="Recall & reflect on Hindsight memories (e.g., Instagram carousels, target audience)..."
+                      className="w-full rounded-xl border border-slate-700/80 bg-navy-950/80 py-2 pl-9 pr-3 text-sm text-slate-100 outline-none focus:border-indigo-400"
+                    />
+                  </div>
+                  <Button type="submit" loading={hsSearching}>
+                    Recall
+                  </Button>
+                </div>
+                <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] text-slate-400">
+                  <input
+                    type="checkbox"
+                    checked={hsIncludeReflect}
+                    onChange={(e) => setHsIncludeReflect(e.target.checked)}
+                    className="rounded border-slate-700 bg-navy-950"
+                  />
+                  Include Hindsight Reflection synthesis
+                </label>
+              </form>
+
+              {hsSearchResult && (
+                <div className="space-y-2.5 rounded-xl border border-indigo-500/25 bg-navy-950/75 p-3.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-indigo-200">
+                      Recall Results ({hsSearchResult.results.length})
+                    </span>
+                    <Badge className="border-indigo-500/30 bg-indigo-500/15 text-[10px] text-indigo-200">
+                      Source: {hsSearchResult.source} • {hsSearchResult.bank_id}
+                    </Badge>
+                  </div>
+
+                  {hsSearchResult.error && (
+                    <p className="text-[11px] text-rose-300">{hsSearchResult.error}</p>
+                  )}
+
+                  {hsSearchResult.reflection && (
+                    <div className="rounded-lg border border-purple-500/30 bg-purple-950/25 p-3">
+                      <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-purple-300">
+                        Hindsight Reflection Result
+                      </p>
+                      <p className="whitespace-pre-wrap text-[11px] leading-relaxed text-slate-200">
+                        {hsSearchResult.reflection}
+                      </p>
+                    </div>
+                  )}
+
+                  {hsSearchResult.results.length === 0 ? (
+                    <p className="py-2 text-[11px] text-slate-400">
+                      No matching Hindsight memories found for this query.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {hsSearchResult.results.map((item) => (
+                        <div
+                          key={item.id}
+                          className="rounded-lg border border-slate-800 bg-navy-900/75 p-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Badge className="border-indigo-500/30 bg-indigo-500/15 text-[10px] text-indigo-200">
+                                {item.type}
+                              </Badge>
+                              {item.tags.map((t) => (
+                                <Badge key={t} className="text-[10px]">
+                                  {t}
+                                </Badge>
+                              ))}
+                            </div>
+                            {item.scores?.semantic != null && (
+                              <Badge className="font-mono text-[10px] text-indigo-300">
+                                sem {(item.scores.semantic * 100).toFixed(0)}%
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="mt-1.5 text-slate-200">{item.text}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Stored Bank Memories */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Stored Hindsight Memories ({hsOverview?.memories.length || 0})
+                  </h4>
+                  <Badge className="border-indigo-500/25 bg-indigo-500/10 text-[10px] text-indigo-200">
+                    Source: Hindsight
+                  </Badge>
+                </div>
+
+                {!hsOverview || hsOverview.memories.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-800 py-5 text-center text-xs text-slate-500">
+                    No memories stored in this user bank yet. Send a strategy preference or brand detail in chat to retain memories.
+                  </p>
+                ) : (
+                  <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                    {hsOverview.memories.map((m) => (
+                      <div
+                        key={m.id}
+                        className="rounded-xl border border-slate-800 bg-navy-950/65 p-3 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge className="border-indigo-500/30 bg-indigo-500/15 text-[10px] text-indigo-200">
+                              {m.type}
+                            </Badge>
+                            {m.tags.slice(0, 4).map((tag) => (
+                              <Badge key={tag} className="text-[10px]">
+                                {tag}
+                              </Badge>
+                            ))}
+                          </div>
+                          {m.mentioned_at && (
+                            <span className="font-mono text-[10px] text-slate-500">
+                              {formatRelativeTime(m.mentioned_at)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1.5 leading-relaxed text-slate-200">{m.text}</p>
+                        {m.context && (
+                          <p className="mt-1 text-[10px] text-slate-500">Context: {m.context}</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Recent Memory Operations */}
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <Activity className="h-3.5 w-3.5 text-slate-400" />
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    Recent Memory Operations
+                  </h4>
+                </div>
+                {!hsOverview || hsOverview.recent_operations.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-800 py-4 text-center text-xs text-slate-500">
+                    No recent operations recorded yet.
+                  </p>
+                ) : (
+                  <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+                    {hsOverview.recent_operations.map((op) => (
+                      <div
+                        key={op.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800/80 bg-navy-950/60 px-3 py-2 text-[11px]"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-mono font-semibold text-slate-200">
+                            {op.operation_type}
+                          </span>{" "}
+                          <span className="text-slate-400">— {op.summary}</span>
+                          {op.error && (
+                            <p className="mt-0.5 text-[10px] text-rose-300">{op.error}</p>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge
+                            className={
+                              op.status === "retained" || op.status === "completed"
+                                ? "border-emerald-500/30 bg-emerald-500/15 text-[10px] text-emerald-300"
+                                : op.status === "failed"
+                                  ? "border-rose-500/30 bg-rose-500/15 text-[10px] text-rose-300"
+                                  : "text-[10px]"
+                            }
+                          >
+                            {op.status}
+                          </Badge>
+                          {op.timestamp && (
+                            <span className="font-mono text-[10px] text-slate-500">
+                              {formatRelativeTime(op.timestamp)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            /* PostgreSQL / pgvector Tab */
+            <div className="space-y-4">
+              <div className="rounded-xl border border-blue-500/25 bg-blue-950/15 p-3 text-xs text-slate-300">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-white">
+                    PostgreSQL Content Memory (pgvector)
+                  </span>
+                  <Badge className="border-blue-500/30 bg-blue-500/15 text-[10px] text-blue-200">
+                    Source: pgvector / PostgreSQL
+                  </Badge>
+                </div>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Searches your Content Library stored in PostgreSQL. If optional OpenAI embeddings are not configured, it uses PostgreSQL keyword fallback (`structured_fallback`) — Hindsight long-term memory runs separately in the Hindsight tab.
+                </p>
+              </div>
+
+              <form onSubmit={handleSearchMemory} className="flex gap-2">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+                  <input
+                    type="text"
+                    value={memQuery}
+                    onChange={(e) => setMemQuery(e.target.value)}
+                    placeholder="Search Content Library posts (e.g., onboarding, PLG, medicine)..."
+                    className="w-full rounded-xl border border-slate-700/80 bg-navy-950/80 py-2 pl-9 pr-3 text-sm text-slate-100 outline-none focus:border-brand-purple"
+                  />
+                </div>
+                <Button type="submit" loading={memLoading}>
+                  Search
+                </Button>
+              </form>
+
+              {memResult && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Badge className="border-blue-500/30 bg-blue-500/15 text-blue-200">
+                      Source: {memResult.source || "pgvector"} • Mode: {memResult.mode}
+                    </Badge>
+                    {memResult.note && (
+                      <p className="text-[11px] text-amber-300">{memResult.note}</p>
+                    )}
+                  </div>
+
+                  {memResult.results.length === 0 ? (
+                    <p className="py-6 text-center text-xs text-slate-500">
+                      No matching PostgreSQL content records found.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {memResult.results.map((r) => (
+                        <div
+                          key={r.content_id}
+                          className="flex items-center justify-between rounded-xl border border-slate-800 bg-navy-950/60 p-3.5"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-white">{r.title}</p>
+                            <div className="mt-1 flex flex-wrap items-center gap-2">
+                              <PlatformBadge platform={r.platform} />
+                              <span className="font-mono text-xs text-emerald-300">
+                                {formatPercent(r.engagement_rate)}
+                              </span>
+                              {r.topics.map((t) => (
+                                <Badge key={t} className="text-[10px]">
+                                  {t}
+                                </Badge>
+                              ))}
+                            </div>
+                          </div>
+                          <Badge className="font-mono text-blue-300">
+                            {(r.similarity * 100).toFixed(1)}%
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </Modal>
 
       {/* Standalone Idea Generator Modal */}
@@ -710,7 +1322,7 @@ function AssistantInner() {
         open={ideaModalOpen}
         onClose={() => setIdeaModalOpen(false)}
         title="AI Content Idea Generator"
-        subtitle="Generates ideas grounded in historical performance, missing pillars, and Brand Voice"
+        subtitle="Generates ideas grounded in Hindsight long-term memories, historical performance, missing pillars, and Brand Voice"
       >
         <form onSubmit={handleGenerateStandaloneIdeas} className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">

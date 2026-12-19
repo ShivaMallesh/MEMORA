@@ -148,25 +148,29 @@ def test_full_persisted_user_workflow(client: TestClient):
     cal_del = client.delete(f"/api/calendar/{cal_id}", headers=headers)
     assert cal_del.status_code == 204
 
-    # Verify Settings Status & OpenAI guard
+    # Verify Settings Status, Hindsight user bank, & Groq guard
     settings_res = client.get("/api/settings/status", headers=headers)
     assert settings_res.status_code == 200
     status_data = settings_res.json()
     assert status_data["database_connected"] is True
     assert status_data["pgvector_enabled"] is True
+    expected_bank_id = f"memora_{uuid.UUID(me.json()['id']).hex}"
+    assert status_data["hindsight_bank_id"] == expected_bank_id
 
-    # Assistant endpoint: real 200 if OpenAI configured, or honest 503 with instructions if unset
+    # Assistant endpoint: real 200 if Groq configured, or honest 503 with instructions if unset
     chat_res = client.post(
         "/api/assistant/chat",
         headers=headers,
         json={"message": "What topic should I cover next?", "mode": "strategy"},
     )
-    if status_data["openai_configured"]:
+    if status_data["groq_configured"]:
         assert chat_res.status_code == 200
-        assert chat_res.json()["assistant_message"]["reasoning_trace"] is not None
+        trace = chat_res.json()["assistant_message"]["reasoning_trace"]
+        assert trace is not None
+        assert trace["hindsight_bank_id"] == expected_bank_id
     else:
         assert chat_res.status_code == 503
-        assert chat_res.json()["detail"]["code"] == "OPENAI_NOT_CONFIGURED"
+        assert chat_res.json()["detail"]["code"] == "GROQ_NOT_CONFIGURED"
 
     # Update & Delete Content
     upd = client.put(

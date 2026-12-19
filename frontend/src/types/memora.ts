@@ -178,6 +178,9 @@ export interface DashboardSummary {
   has_brand_profile: boolean;
   openai_configured: boolean;
   embedded_count: number;
+  hindsight_connected?: boolean;
+  hindsight_bank_id?: string;
+  hindsight_total_memories?: number;
 }
 
 export interface PerformanceAnalytics {
@@ -239,6 +242,41 @@ export interface RetrievedMemoryItem {
   published_at?: string | null;
 }
 
+export interface HindsightMemoryItem {
+  id: string;
+  text: string;
+  type: string;
+  context?: string | null;
+  entities: string[];
+  tags: string[];
+  mentioned_at?: string | null;
+  document_id?: string | null;
+  scores?: Record<string, number | null> | null;
+  recall_origin?: string | null;
+  source: string;
+}
+
+export interface HindsightRetentionStatus {
+  retained: boolean;
+  status: string;
+  bank_id: string;
+  items_count: number;
+  operation_id?: string | null;
+  error?: string | null;
+  reason?: string | null;
+}
+
+export interface HindsightOperationItem {
+  id: string;
+  source: string;
+  operation_type: string;
+  status: string;
+  items_count: number;
+  summary: string;
+  error?: string | null;
+  timestamp?: string | null;
+}
+
 export interface ContentIdea {
   title: string;
   platform: string;
@@ -252,6 +290,22 @@ export interface ReasoningTrace {
   intent: string;
   search_query: string;
   retrieved_memories: RetrievedMemoryItem[];
+  memory_retrieval_mode?: string;
+  hindsight_bank_id?: string | null;
+  hindsight_status?: string;
+  hindsight_error?: string | null;
+  hindsight_memories?: HindsightMemoryItem[];
+  hindsight_memory_count?: number;
+  hindsight_reflection?: string | null;
+  hindsight_reflection_used?: boolean;
+  hindsight_reflection_based_on?: Array<{
+    id?: string;
+    text: string;
+    type?: string;
+    context?: string | null;
+    tags?: string[];
+  }>;
+  hindsight_retention?: HindsightRetentionStatus | null;
   performance_signals: {
     total_records?: number;
     avg_engagement?: number;
@@ -304,13 +358,53 @@ export interface ChatResponse {
   session: ChatSession;
   user_message: ChatMessage;
   assistant_message: ChatMessage;
+  hindsight_retention?: HindsightRetentionStatus | null;
 }
 
 export interface MemorySearchResponse {
   query: string;
+  source?: string;
   mode: "semantic_pgvector" | "structured_fallback";
   results: RetrievedMemoryItem[];
   note?: string | null;
+}
+
+export interface HindsightOverviewResponse {
+  configured: boolean;
+  connected: boolean;
+  api_url: string;
+  api_version?: string | null;
+  bank_id: string;
+  bank_exists: boolean;
+  total_memories: number;
+  total_documents: number;
+  total_observations: number;
+  nodes_by_fact_type: Record<string, number>;
+  pending_operations: number;
+  failed_operations: number;
+  last_memory_write_at?: string | null;
+  last_consolidated_at?: string | null;
+  memories: HindsightMemoryItem[];
+  recent_operations: HindsightOperationItem[];
+  error?: string | null;
+}
+
+export interface HindsightSearchResponse {
+  source: string;
+  bank_id: string;
+  query: string;
+  connected: boolean;
+  results: HindsightMemoryItem[];
+  reflection?: string | null;
+  reflection_abstained?: boolean | null;
+  reflection_based_on: Array<{
+    id?: string;
+    text: string;
+    type?: string;
+    context?: string | null;
+    tags?: string[];
+  }>;
+  error?: string | null;
 }
 
 export type CalendarStatus = "planned" | "in_progress" | "scheduled" | "published";
@@ -367,6 +461,12 @@ export interface SystemStatus {
   groq_configured: boolean;
   groq_chat_model: string;
   masked_groq_key?: string | null;
+  hindsight_configured?: boolean;
+  hindsight_connected?: boolean;
+  hindsight_api_url?: string;
+  hindsight_bank_id?: string;
+  hindsight_total_memories?: number;
+  hindsight_error?: string | null;
   openai_embedding_configured: boolean;
   openai_embedding_model: string;
   total_user_contents: number;
@@ -380,4 +480,12 @@ export interface GroqTestResult {
   message: string;
   model?: string | null;
   embedding_dimensions?: number | null;
+}
+
+export interface HindsightTestResult {
+  ok: boolean;
+  message: string;
+  bank_id: string;
+  api_version?: string | null;
+  total_memories: number;
 }

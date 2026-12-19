@@ -3,6 +3,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  Brain,
   CheckCircle2,
   Database,
   KeyRound,
@@ -20,7 +21,7 @@ import { OpenAIConfigBanner } from "@/components/ui/OpenAIConfigBanner";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/context/ToastContext";
 import { ApiError, api } from "@/lib/api";
-import type { GroqTestResult, SystemStatus } from "@/types/memora";
+import type { GroqTestResult, HindsightTestResult, SystemStatus } from "@/types/memora";
 
 export default function SettingsPage() {
   const { user, refreshUser } = useAuth();
@@ -30,6 +31,8 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [testingGroq, setTestingGroq] = useState(false);
   const [groqTest, setGroqTest] = useState<GroqTestResult | null>(null);
+  const [testingHindsight, setTestingHindsight] = useState(false);
+  const [hindsightTest, setHindsightTest] = useState<HindsightTestResult | null>(null);
   const [backfilling, setBackfilling] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [resetting, setResetting] = useState(false);
@@ -84,6 +87,28 @@ export default function SettingsPage() {
       });
     } finally {
       setTestingGroq(false);
+    }
+  };
+
+  const handleTestHindsight = async () => {
+    try {
+      setTestingHindsight(true);
+      const res = await api.settings.testHindsight();
+      setHindsightTest(res);
+      pushToast({
+        kind: res.ok ? "success" : "error",
+        title: res.ok ? "Hindsight verified" : "Hindsight check failed",
+        description: res.message,
+      });
+      await loadStatus();
+    } catch (err) {
+      pushToast({
+        kind: "error",
+        title: "Hindsight verification failed",
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setTestingHindsight(false);
     }
   };
 
@@ -205,7 +230,7 @@ export default function SettingsPage() {
   return (
     <AppShell
       title="Settings & Diagnostics"
-      subtitle="Verify PostgreSQL, pgvector, Groq AI chat, OpenAI embeddings, and account preferences"
+      subtitle="Verify Hindsight long-term memory, PostgreSQL/pgvector, Groq AI chat, and account preferences"
     >
       {loading ? (
         <div className="space-y-4">
@@ -313,14 +338,14 @@ export default function SettingsPage() {
 
                 {/* OpenAI Embeddings */}
                 <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-navy-950/60 px-4 py-3">
-                  <span className="text-slate-300">OpenAI Embeddings</span>
+                  <span className="text-slate-300">OpenAI Embeddings (Optional pgvector only)</span>
                   {status.openai_embedding_configured ? (
                     <Badge className="border-emerald-500/30 bg-emerald-500/15 text-emerald-300">
                       <CheckCircle2 className="h-3 w-3" /> Configured
                     </Badge>
                   ) : (
-                    <Badge className="border-amber-500/30 bg-amber-500/15 text-amber-300">
-                      Not Configured
+                    <Badge className="border-slate-700 bg-slate-800/70 text-slate-300">
+                      Optional (Not Set)
                     </Badge>
                   )}
                 </div>
@@ -362,6 +387,78 @@ export default function SettingsPage() {
               </div>
             </Card>
           </div>
+
+          {/* Hindsight Long-Term Memory Status */}
+          <Card>
+            <CardHeader
+              title="Hindsight Long-Term Memory"
+              subtitle="Central user-isolated memory & reflection engine (does not require OpenAI API key)"
+              action={<Brain className="h-4 w-4 text-indigo-400" />}
+            />
+
+            <div className="grid grid-cols-1 gap-3 text-xs md:grid-cols-3">
+              <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-navy-950/60 px-4 py-3">
+                <span className="text-slate-300">Connection Status</span>
+                {status.hindsight_connected ? (
+                  <Badge className="border-emerald-500/30 bg-emerald-500/15 text-emerald-300">
+                    <CheckCircle2 className="h-3 w-3" /> Connected
+                  </Badge>
+                ) : status.hindsight_configured ? (
+                  <Badge className="border-rose-500/30 bg-rose-500/15 text-rose-300">
+                    <XCircle className="h-3 w-3" /> Disconnected
+                  </Badge>
+                ) : (
+                  <Badge className="border-amber-500/30 bg-amber-500/15 text-amber-300">
+                    Not Configured
+                  </Badge>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-navy-950/60 px-4 py-3">
+                <span className="shrink-0 text-slate-300">User Bank ID</span>
+                <span className="truncate font-mono text-[11px] text-indigo-200">
+                  {status.hindsight_bank_id || "Unavailable"}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-navy-950/60 px-4 py-3">
+                <span className="text-slate-300">Stored Memories</span>
+                <span className="font-mono font-semibold text-white">
+                  {status.hindsight_total_memories ?? 0}
+                </span>
+              </div>
+            </div>
+
+            {status.hindsight_error && (
+              <p className="mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
+                {status.hindsight_error}
+              </p>
+            )}
+
+            {hindsightTest && (
+              <div
+                className={`mt-3 rounded-xl border p-3 text-xs ${
+                  hindsightTest.ok
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                    : "border-rose-500/30 bg-rose-500/10 text-rose-200"
+                }`}
+              >
+                {hindsightTest.message}
+              </div>
+            )}
+
+            <div className="mt-4 flex justify-end">
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={testingHindsight}
+                onClick={handleTestHindsight}
+              >
+                <Brain className="h-3.5 w-3.5 text-indigo-400" />
+                Test Hindsight Connection
+              </Button>
+            </div>
+          </Card>
 
           {/* Account Settings */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

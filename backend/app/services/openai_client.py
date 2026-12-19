@@ -31,7 +31,6 @@ def get_groq_setup_instructions() -> List[str]:
     ]
 
 
-# Backward-compatible name for existing imports.
 def get_openai_setup_instructions() -> List[str]:
     return get_groq_setup_instructions()
 
@@ -110,7 +109,7 @@ def chat_completion_text(
             model=settings.GROQ_CHAT_MODEL,
             messages=messages,  # type: ignore[arg-type]
             temperature=temperature,
-            max_tokens=max_tokens,
+            max_completion_tokens=max_tokens,
         )
         return (response.choices[0].message.content or "").strip()
 
@@ -152,10 +151,14 @@ def chat_completion_json(
             ],
             response_format={"type": "json_object"},
             temperature=temperature,
-            max_tokens=max_tokens,
+            max_completion_tokens=max_tokens,
         )
 
-        raw = (response.choices[0].message.content or "{}").strip()
+        raw = (response.choices[0].message.content or "").strip()
+
+        if not raw:
+            return {}
+
         return json.loads(raw)
 
     except json.JSONDecodeError:
@@ -181,7 +184,7 @@ def chat_completion_json(
 
 
 def test_groq_connection() -> Dict[str, Any]:
-    """Test the Groq chat connection."""
+    """Test the Groq chat connection and reject empty responses."""
     settings = get_settings()
 
     if not settings.is_groq_configured:
@@ -199,12 +202,16 @@ def test_groq_connection() -> Dict[str, Any]:
                 {"role": "user", "content": "Health check"},
             ],
             temperature=0.0,
-            max_tokens=10,
+            max_tokens=100,
         )
 
         return {
-            "ok": True,
-            "message": f"Groq connected successfully (response: {reply}).",
+            "ok": bool(reply),
+            "message": (
+                f"Groq connected successfully (response: {reply})."
+                if reply
+                else "Groq responded with empty content."
+            ),
             "model": settings.GROQ_CHAT_MODEL,
             "embedding_dimensions": None,
         }
@@ -218,6 +225,5 @@ def test_groq_connection() -> Dict[str, Any]:
         }
 
 
-# Backward-compatible name for existing imports.
 def test_openai_connection() -> Dict[str, Any]:
     return test_groq_connection()

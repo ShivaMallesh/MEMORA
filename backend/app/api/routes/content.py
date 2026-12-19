@@ -11,6 +11,7 @@ from app.core.database import get_db
 from app.models.entities import Content, ContentMetric, MemoryEmbedding, Topic, User
 from app.schemas.content import ContentCreate, ContentListResponse, ContentOut, ContentUpdate
 from app.services.analytics_service import compute_engagement_rate
+from app.services.hindsight_service import retain_content_outcome_memory
 from app.services.memory_service import upsert_content_embedding
 from app.services.seed_service import get_or_create_topics
 
@@ -164,6 +165,7 @@ def create_content(
     ).scalar_one()
 
     is_embedded = upsert_content_embedding(db, current_user.id, item)
+    retain_content_outcome_memory(current_user.id, item)
     out = ContentOut.model_validate(item)
     out.is_embedded = is_embedded
     return out
@@ -246,6 +248,7 @@ def update_content(
     ).scalar_one()
 
     is_embedded = upsert_content_embedding(db, current_user.id, item)
+    retain_content_outcome_memory(current_user.id, item)
     if not is_embedded:
         embedded_ids = _get_embedded_content_ids(db, current_user.id)
         is_embedded = item.id in embedded_ids

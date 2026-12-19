@@ -1,4 +1,3 @@
-
 from typing import Optional
 
 from pydantic import BaseModel
@@ -16,7 +15,15 @@ class SystemStatusOut(BaseModel):
     groq_chat_model: str
     masked_groq_key: Optional[str] = None
 
-    # OpenAI is retained separately for embeddings.
+    # Hindsight is the central long-term memory system (user-isolated banks).
+    hindsight_configured: bool = False
+    hindsight_connected: bool = False
+    hindsight_api_url: str = ""
+    hindsight_bank_id: str = ""
+    hindsight_total_memories: int = 0
+    hindsight_error: Optional[str] = None
+
+    # OpenAI is retained separately for optional pgvector content embeddings.
     openai_embedding_configured: bool
     openai_embedding_model: str
 
@@ -31,6 +38,14 @@ class GroqTestOut(BaseModel):
     message: str
     model: Optional[str] = None
     embedding_dimensions: Optional[int] = None
+
+
+class HindsightTestOut(BaseModel):
+    ok: bool
+    message: str
+    bank_id: str
+    api_version: Optional[str] = None
+    total_memories: int = 0
 
 
 class BackfillEmbeddingsOut(BaseModel):

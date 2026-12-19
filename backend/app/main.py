@@ -34,4 +34,5 @@ def health_check():
         "database_connected": db_health["connected"],
         "pgvector_enabled": db_health["pgvector_enabled"],
         "groq_configured": settings.is_groq_configured,
+        "hindsight_configured": settings.is_hindsight_configured,
     }

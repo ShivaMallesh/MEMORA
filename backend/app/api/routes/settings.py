@@ -1,4 +1,3 @@
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -18,7 +17,12 @@ from app.models.entities import (
 from app.schemas.settings import (
     BackfillEmbeddingsOut,
     GroqTestOut,
+    HindsightTestOut,
     SystemStatusOut,
+)
+from app.services.hindsight_service import (
+    get_user_hindsight_overview,
+    test_hindsight_connection,
 )
 from app.services.memory_service import backfill_user_embeddings
 from app.services.openai_client import (
@@ -51,6 +55,12 @@ def get_system_status(
         )
     ).scalar_one()
 
+    hs_overview = get_user_hindsight_overview(
+        user_id=current_user.id,
+        memory_limit=1,
+        ensure_bank=True,
+    )
+
     total_int = int(total_contents or 0)
     emb_int = int(embedded_count or 0)
 
@@ -63,6 +73,12 @@ def get_system_status(
         groq_configured=settings.is_groq_configured,
         groq_chat_model=settings.GROQ_CHAT_MODEL,
         masked_groq_key=settings.masked_groq_key,
+        hindsight_configured=bool(hs_overview.get("configured")),
+        hindsight_connected=bool(hs_overview.get("connected")),
+        hindsight_api_url=hs_overview.get("api_url") or settings.HINDSIGHT_API_URL,
+        hindsight_bank_id=hs_overview["bank_id"],
+        hindsight_total_memories=int(hs_overview.get("total_memories") or 0),
+        hindsight_error=hs_overview.get("error"),
         openai_embedding_configured=settings.is_openai_configured,
         openai_embedding_model=settings.OPENAI_EMBEDDING_MODEL,
         total_user_contents=total_int,
@@ -76,6 +92,12 @@ def get_system_status(
 def test_groq(current_user: User = Depends(get_current_user)):
     res = test_groq_connection()
     return GroqTestOut(**res)
+
+
+@router.post("/test-hindsight", response_model=HindsightTestOut)
+def test_hindsight(current_user: User = Depends(get_current_user)):
+    res = test_hindsight_connection(current_user.id)
+    return HindsightTestOut(**res)
 
 
 @router.post("/backfill-embeddings", response_model=BackfillEmbeddingsOut)

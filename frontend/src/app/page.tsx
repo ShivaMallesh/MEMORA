@@ -6,6 +6,7 @@ import {
   Activity,
   ArrowUpRight,
   Bot,
+  Brain,
   CalendarDays,
   Compass,
   Database,
@@ -159,9 +160,21 @@ export default function DashboardPage() {
             <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
               <div>
                 <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <Badge
+                    className={
+                      summary.hindsight_connected
+                        ? "border-indigo-500/30 bg-indigo-500/15 text-indigo-200"
+                        : "border-amber-500/30 bg-amber-500/15 text-amber-300"
+                    }
+                  >
+                    <Brain className="h-3 w-3" />
+                    {summary.hindsight_connected
+                      ? `Hindsight Connected (${summary.hindsight_total_memories ?? 0} memories)`
+                      : "Hindsight Offline"}
+                  </Badge>
                   <Badge className="border-purple-500/30 bg-purple-500/15 text-purple-200">
                     <Database className="h-3 w-3" />
-                    {summary.embedded_count}/{summary.total_content} Memories Embedded
+                    {summary.embedded_count}/{summary.total_content} pgvector Indexed
                   </Badge>
                   <Badge
                     className={
@@ -310,7 +323,7 @@ export default function DashboardPage() {
             <Card className="lg:col-span-3">
               <CardHeader
                 title="AI Strategy Recommendations"
-                subtitle="Powered by MEMORA's 6-node LangGraph agent & pgvector memory"
+                subtitle="Powered by MEMORA's 6-node LangGraph agent, Hindsight memory & Brand Voice"
                 action={
                   <Button
                     size="sm"

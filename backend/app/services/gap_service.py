@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.config import get_settings
 from app.models.entities import BrandProfile, Content
 from app.schemas.gaps import GapAnalysisResponse, GapRecommendation, TopicCoverageItem
+from app.services.hindsight_service import recall_user_memories_detailed
 from app.services.openai_client import OpenAINotConfiguredError, chat_completion_json
 
 
@@ -189,16 +190,29 @@ def generate_gap_analysis_with_ai(db: Session, user_id: UUID) -> GapAnalysisResp
         for c in contents
     ]
 
+    hs_recall = recall_user_memories_detailed(
+        user_id=user_id,
+        query="content gaps target audience preferred formats topics of interest topics to avoid strategy priorities",
+        max_tokens=900,
+        include_brand_preferences=True,
+        limit=8,
+    )
+    hs_memories = [
+        {"text": m.get("text"), "type": m.get("type"), "tags": m.get("tags", [])}
+        for m in hs_recall.get("memories", [])
+    ]
+
     system_prompt = (
         "You are MEMORA, a senior AI content strategist. "
-        "Analyze the user's real database topic coverage, brand voice, and historical content performance. "
+        "Analyze the user's real database topic coverage, Hindsight long-term memories/preferences, brand voice, and historical content performance. "
         "Identify the highest-impact content gaps (both missing brand pillars and industry-essential subtopics not yet covered) "
         "and return JSON with key 'recommendations' as a list of 4-6 objects with keys: "
         "topic, suggested_title, recommended_platform, angle, rationale, priority ('high' or 'medium'). "
-        "Never recommend topics in avoid_topics. Ground every rationale in the provided data."
+        "Never recommend topics in avoid_topics or excluded by Hindsight memories. Ground every rationale in the provided data."
     )
 
     user_prompt = (
+        f"Hindsight Long-Term Memories: {hs_memories}\n"
         f"Brand Profile: {brand_summary}\n"
         f"Covered Topics: {[t.model_dump(mode='json') for t in base.covered_topics]}\n"
         f"Repeated Topics (avoid over-indexing): {[t.model_dump(mode='json') for t in base.repeated_topics]}\n"

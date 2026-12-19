@@ -14,8 +14,11 @@ import type {
   ContentListResponse,
   DashboardSummary,
   GapAnalysis,
-  MemorySearchResponse,
   GroqTestResult,
+  HindsightOverviewResponse,
+  HindsightSearchResponse,
+  HindsightTestResult,
+  MemorySearchResponse,
   PerformanceAnalytics,
   ReasoningTrace,
   SystemStatus,
@@ -264,6 +267,19 @@ export const api = {
         method: "POST",
         body: JSON.stringify(payload),
       }),
+
+    hindsightOverview: () =>
+      request<HindsightOverviewResponse>("/api/assistant/hindsight/overview"),
+
+    searchHindsight: (payload: {
+      query: string;
+      limit?: number;
+      include_reflection?: boolean;
+    }) =>
+      request<HindsightSearchResponse>("/api/assistant/hindsight/search", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
   },
 
   calendar: {
@@ -312,6 +328,9 @@ export const api = {
 
     testGroq: () =>
       request<GroqTestResult>("/api/settings/test-groq", { method: "POST" }),
+
+    testHindsight: () =>
+      request<HindsightTestResult>("/api/settings/test-hindsight", { method: "POST" }),
 
     backfillEmbeddings: () =>
       request<{ processed: number; embedded: number; skipped: number; message: string }>(

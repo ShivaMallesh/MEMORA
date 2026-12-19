@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import get_settings
+from app.services.hindsight_service import get_user_hindsight_summary
 from app.models.entities import (
     BrandProfile,
     ChatSession,
@@ -247,6 +248,8 @@ def get_dashboard_summary(db: Session, user_id: UUID) -> DashboardSummary:
         .all()
     )
 
+    hs_summary = get_user_hindsight_summary(user_id=user_id, timeout=5.0)
+
     return DashboardSummary(
         total_content=total_content,
         total_published=total_published,
@@ -262,6 +265,9 @@ def get_dashboard_summary(db: Session, user_id: UUID) -> DashboardSummary:
         has_brand_profile=brand is not None,
         openai_configured=settings.is_groq_configured,
         embedded_count=len(embedded_count),
+        hindsight_connected=bool(hs_summary.get("connected")),
+        hindsight_bank_id=hs_summary.get("bank_id", ""),
+        hindsight_total_memories=int(hs_summary.get("total_memories") or 0),
     )
 
 

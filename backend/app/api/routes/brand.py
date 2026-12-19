@@ -8,6 +8,7 @@ from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.models.entities import BrandProfile, User
 from app.schemas.brand import BrandProfileOut, BrandProfileUpsert
+from app.services.hindsight_service import retain_brand_profile_memory
 from app.services.memory_service import upsert_brand_embedding
 
 router = APIRouter(prefix="/brand", tags=["Brand Voice"])
@@ -85,4 +86,5 @@ def upsert_brand_profile(
     db.commit()
     db.refresh(profile)
     upsert_brand_embedding(db, current_user.id, profile)
+    retain_brand_profile_memory(current_user.id, profile)
     return _serialize_brand(profile)

@@ -68,6 +68,9 @@ class DashboardSummary(BaseModel):
     has_brand_profile: bool
     openai_configured: bool
     embedded_count: int
+    hindsight_connected: bool = False
+    hindsight_bank_id: str = ""
+    hindsight_total_memories: int = 0
 
 
 class PerformanceAnalyticsResponse(BaseModel):

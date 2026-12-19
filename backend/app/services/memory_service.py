@@ -194,7 +194,10 @@ def search_semantic_memory(
         except Exception as exc:
             note = f"Semantic search fallback triggered: {exc}"
     else:
-        note = "OpenAI API key is not configured; returning keyword-matched structured memories instead of pgvector embeddings."
+        note = (
+            "PostgreSQL keyword fallback active (OPENAI_API_KEY is optional and only needed for pgvector content embeddings; "
+            "Hindsight long-term memory operates independently)."
+        )
 
     # Structured keyword fallback (explicitly labeled)
     terms = [t.lower() for t in query.split() if len(t) > 2]
